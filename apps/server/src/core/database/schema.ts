@@ -5,6 +5,7 @@ export * from '../../modules/product/infrastructure/persistence/product.schema.j
 export * from '../../modules/inventory/infrastructure/persistence/inventory.schema.js';
 export * from '../../modules/purchase/infrastructure/persistence/purchase.schema.js';
 export * from '../../modules/reports/infrastructure/persistence/reports.schema.js';
+export * from '../../modules/reports/infrastructure/persistence/saved-reports.schema.js';
 export * from '../../modules/fulfillment/infrastructure/persistence/fulfillment.schema.js';
 export * from '../../modules/sales/infrastructure/persistence/sales.schema.js';
 export * from '../../modules/notifications/infrastructure/persistence/notification.schema.js';

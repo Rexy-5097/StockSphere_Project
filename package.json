@@ -1,0 +1,45 @@
+{
+  "name": "stocksphere-monorepo",
+  "version": "1.0.0",
+  "description": "StockSphere - Enterprise Warehouse Management Platform",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev:server": "pnpm --filter server dev",
+    "dev:web": "pnpm --filter web dev",
+    "dev:ai": "pnpm --filter ai dev",
+    "dev": "concurrently \"pnpm dev:server\" \"pnpm dev:web\"",
+    "db:up": "docker compose -f docker/docker-compose.yml up -d",
+    "db:down": "docker compose -f docker/docker-compose.yml down",
+    "build": "pnpm --filter @stocksphere/validation-schemas build && pnpm --filter @stocksphere/server build && pnpm --filter @stocksphere/web build",
+    "lint": "eslint .",
+    "typecheck": "pnpm --filter @stocksphere/validation-schemas --filter @stocksphere/server --filter @stocksphere/web exec tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write .",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.16.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.16.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^15.2.11",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.18.0",
+    "vitest": "^2.1.8"
+  },
+  "lint-staged": {
+    "*.{js,ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  }
+}

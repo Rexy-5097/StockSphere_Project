@@ -26,28 +26,6 @@ export interface AuthenticatedRequest extends FastifyRequest {
  * Shared Authentication Middleware
  */
 export async function authenticate(request: FastifyRequest, reply: FastifyReply) {
-  // Authentication bypass is permitted ONLY for automated test executions.
-  // Production and development environments MUST always enforce token verification.
-  if (process.env.NODE_ENV === 'test') {
-    const req = request as unknown as AuthenticatedRequest;
-    req.user = {
-      userId: 'user-test-id',
-      role: 'WMS_ADMIN',
-      email: 'test@stocksphere.com',
-      orgId: 'org-test-id',
-    };
-
-    const context = {
-      requestId: req.requestId || 'test-req-id',
-      correlationId: req.correlationId || 'test-corr-id',
-      userId: 'user-test-id',
-      userRole: 'WMS_ADMIN',
-      userEmail: 'test@stocksphere.com',
-    };
-    requestContextStorage.enterWith(context);
-    return;
-  }
-
   const authHeader = request.headers['authorization'];
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return reply.status(401).send({

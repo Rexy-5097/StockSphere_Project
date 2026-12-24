@@ -37,6 +37,16 @@ const envSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(1, 'JWT_ACCESS_SECRET is required'),
   JWT_REFRESH_SECRET: z.string().min(1, 'JWT_REFRESH_SECRET is required'),
 
+  // Requests allowed per IP address per minute.
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+
+  // Returns email verification / password reset tokens in API responses, because no real
+  // email provider is wired up yet. Local development and tests only.
+  EXPOSE_AUTH_TOKENS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+
   AI_SERVICE_URL: z.string().url().default('http://localhost:8000'),
 });
 
@@ -58,6 +68,12 @@ export function validateEnv(force = false): EnvConfig {
 
   // Hardening: Enforce production security policies
   if (config.NODE_ENV === 'production') {
+    if (config.EXPOSE_AUTH_TOKENS) {
+      throw new Error(
+        'PRODUCTION HARDENING FAILURE: EXPOSE_AUTH_TOKENS must not be enabled in production.'
+      );
+    }
+
     const unsafeDefaults = [
       'your_super_secret_access_token_key_change_me_in_production',
       'your_super_secret_refresh_token_key_change_me_in_production',

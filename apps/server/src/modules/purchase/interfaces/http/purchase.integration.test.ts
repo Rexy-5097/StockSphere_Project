@@ -1,22 +1,24 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import request from 'supertest';
 import { buildApp } from '../../../../app.js';
+import { createAuthenticatedAgent } from '../../../../core/http/test-auth.js';
 import { isIntegrationDbAvailable } from '../../../../core/database/test-prerequisites.js';
 
 const hasDb = await isIntegrationDbAvailable();
 
 describe.runIf(hasDb)('Procurement Module HTTP API Integration Tests', () => {
   const app = buildApp();
+  let api: Awaited<ReturnType<typeof createAuthenticatedAgent>>['agent'];
 
   beforeAll(async () => {
     await app.ready();
+    ({ agent: api } = await createAuthenticatedAgent(app));
   });
 
   describe('Supplier Flow', () => {
     const supplierCode = `SUP-${Math.floor(100000 + Math.random() * 900000)}`;
 
     it('should create and retrieve a supplier successfully', async () => {
-      const createRes = await request(app.server)
+      const createRes = await api
         .post('/api/v1/suppliers')
         .send({
           supplierCode,
@@ -31,7 +33,7 @@ describe.runIf(hasDb)('Procurement Module HTTP API Integration Tests', () => {
 
       const savedId = createRes.body.data.id;
 
-      const getRes = await request(app.server).get(`/api/v1/suppliers/${savedId}`).expect(200);
+      const getRes = await api.get(`/api/v1/suppliers/${savedId}`).expect(200);
 
       expect(getRes.body.success).toBe(true);
       expect(getRes.body.data).toHaveProperty('supplierCode', supplierCode);

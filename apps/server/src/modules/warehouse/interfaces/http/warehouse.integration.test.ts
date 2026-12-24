@@ -1,19 +1,21 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import request from 'supertest';
 import { buildApp } from '../../../../app.js';
 import { FastifyInstance } from 'fastify';
+import { createAuthenticatedAgent } from '../../../../core/http/test-auth.js';
 import { isIntegrationDbAvailable } from '../../../../core/database/test-prerequisites.js';
 
 const hasDb = await isIntegrationDbAvailable();
 
 describe.runIf(hasDb)('Warehouse Module Integration Tests (HTTP API)', () => {
   let app: FastifyInstance;
+  let api: Awaited<ReturnType<typeof createAuthenticatedAgent>>['agent'];
   let warehouseId: string;
   let zoneId: string;
 
   beforeAll(async () => {
     app = buildApp();
     await app.ready();
+    ({ agent: api } = await createAuthenticatedAgent(app));
   });
 
   afterAll(async () => {
@@ -24,7 +26,7 @@ describe.runIf(hasDb)('Warehouse Module Integration Tests (HTTP API)', () => {
 
   it('should create a warehouse successfully (POST /api/v1/warehouses)', async () => {
     const whName = `Integration-Wh-${Date.now()}`;
-    const res = await request(app.server)
+    const res = await api
       .post('/api/v1/warehouses')
       .send({
         name: whName,
@@ -38,21 +40,21 @@ describe.runIf(hasDb)('Warehouse Module Integration Tests (HTTP API)', () => {
   });
 
   it('should fetch warehouses list (GET /api/v1/warehouses)', async () => {
-    const res = await request(app.server).get('/api/v1/warehouses').expect(200);
+    const res = await api.get('/api/v1/warehouses').expect(200);
 
     expect(Array.isArray(res.body)).toBe(true);
     expect(res.body.length).toBeGreaterThan(0);
   });
 
   it('should fetch a single warehouse details (GET /api/v1/warehouses/:id)', async () => {
-    const res = await request(app.server).get(`/api/v1/warehouses/${warehouseId}`).expect(200);
+    const res = await api.get(`/api/v1/warehouses/${warehouseId}`).expect(200);
 
     expect(res.body.id).toBe(warehouseId);
     expect(res.body).toHaveProperty('zones');
   });
 
   it('should update a warehouse (PATCH /api/v1/warehouses/:id)', async () => {
-    const res = await request(app.server)
+    const res = await api
       .patch(`/api/v1/warehouses/${warehouseId}`)
       .send({
         address: '400 Logistics Rd',
@@ -63,7 +65,7 @@ describe.runIf(hasDb)('Warehouse Module Integration Tests (HTTP API)', () => {
   });
 
   it('should add a zone to the warehouse (POST /api/v1/warehouses/:id/zones)', async () => {
-    const res = await request(app.server)
+    const res = await api
       .post(`/api/v1/warehouses/${warehouseId}/zones`)
       .send({
         name: 'Cool Freezer Chamber',
@@ -80,7 +82,7 @@ describe.runIf(hasDb)('Warehouse Module Integration Tests (HTTP API)', () => {
   it('should create a location under the zone (POST /api/v1/locations)', async () => {
     // Generate a unique layout code: e.g. A01-R01-S01-B99
     const code = `A01-R01-S01-B${Math.floor(Math.random() * 80) + 10}`;
-    const res = await request(app.server)
+    const res = await api
       .post('/api/v1/locations')
       .send({
         zoneId,
@@ -96,14 +98,14 @@ describe.runIf(hasDb)('Warehouse Module Integration Tests (HTTP API)', () => {
   });
 
   it('should fetch locations list (GET /api/v1/locations)', async () => {
-    const res = await request(app.server).get('/api/v1/locations').expect(200);
+    const res = await api.get('/api/v1/locations').expect(200);
 
     expect(Array.isArray(res.body)).toBe(true);
     expect(res.body.length).toBeGreaterThan(0);
   });
 
   it('should return 400 validation error for invalid coordinate codes', async () => {
-    await request(app.server)
+    await api
       .post('/api/v1/locations')
       .send({
         zoneId,
@@ -115,9 +117,9 @@ describe.runIf(hasDb)('Warehouse Module Integration Tests (HTTP API)', () => {
   });
 
   it('should delete a warehouse successfully (DELETE /api/v1/warehouses/:id)', async () => {
-    await request(app.server).delete(`/api/v1/warehouses/${warehouseId}`).expect(204);
+    await api.delete(`/api/v1/warehouses/${warehouseId}`).expect(204);
 
     // Verify it is gone
-    await request(app.server).get(`/api/v1/warehouses/${warehouseId}`).expect(404);
+    await api.get(`/api/v1/warehouses/${warehouseId}`).expect(404);
   });
 });

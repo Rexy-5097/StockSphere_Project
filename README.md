@@ -54,6 +54,17 @@ pnpm db:up
 
 This launches isolated containers for **PostgreSQL**, **TimescaleDB**, **Redis**, and **MinIO**.
 
+Then create the tables and the first administrator:
+
+```bash
+pnpm --filter @stocksphere/server db:migrate
+ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<strong password>' pnpm --filter @stocksphere/server create-admin
+```
+
+Public sign-up (`POST /api/v1/auth/register`) always creates a `PICKER_PACKER` account. Only an administrator can grant the `WMS_ADMIN` role.
+
+No real email provider is connected yet. For local development, `EXPOSE_AUTH_TOKENS=true` returns email verification and password reset tokens in the API response. The server refuses to start with it in production.
+
 ---
 
 ## 💻 Standard Command-Line Scripts

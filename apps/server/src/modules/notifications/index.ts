@@ -21,5 +21,5 @@ export async function notificationsModule(fastify: FastifyInstance) {
     return { module: 'notifications', status: 'active' };
   });
 
-  await fastify.register(notificationRoutes, { prefix: '/api/v1' });
+  await fastify.register(notificationRoutes);
 }

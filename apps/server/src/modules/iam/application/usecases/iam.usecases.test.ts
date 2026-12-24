@@ -218,6 +218,7 @@ describe('IAM Bounded Context Application Layer Tests', () => {
       passwordService,
       sessionService,
       mockTxManager,
+      mockUuidGenerator,
       3,
       10
     );
@@ -328,6 +329,42 @@ describe('IAM Bounded Context Application Layer Tests', () => {
           password: 'Password123!',
         })
       ).rejects.toThrow('Account is temporarily locked.');
+    });
+  });
+
+  describe('Account status and lockout', () => {
+    const buildUser = (status: 'ACTIVE' | 'SUSPENDED' | 'PENDING_VERIFICATION') =>
+      User.create({
+        id: 'user-lock',
+        email: 'lock@acme.com',
+        passwordHash: 'x:y',
+        role: 'PICKER_PACKER',
+        status,
+        isActive: status === 'ACTIVE',
+        failedLoginAttempts: 0,
+        emailVerified: status === 'ACTIVE',
+        mfaEnabled: false,
+      });
+
+    it.each(['SUSPENDED', 'PENDING_VERIFICATION'] as const)(
+      'should not turn a %s account into an active one through failed logins',
+      (status) => {
+        const user = buildUser(status);
+        for (let i = 0; i < 3; i++) user.recordFailedLogin(3, 10);
+        expect(user.isLocked()).toBe(true);
+
+        user.resetFailedLogins();
+        expect(user.getStatus()).toBe(status);
+      }
+    );
+
+    it('should keep an account locked by an administrator until it is reactivated', () => {
+      const user = buildUser('ACTIVE');
+      user.updateStatus('LOCKED');
+      expect(user.isLocked()).toBe(true);
+
+      user.updateStatus('ACTIVE');
+      expect(user.isLocked()).toBe(false);
     });
   });
 

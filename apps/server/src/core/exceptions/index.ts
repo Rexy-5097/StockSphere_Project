@@ -70,3 +70,61 @@ export class ExternalServiceException extends InfrastructureException {
     this.name = 'ExternalServiceException';
   }
 }
+
+/**
+ * Errors caused by the request itself. Unlike infrastructure exceptions, their
+ * message is safe to return to the client with the given HTTP status.
+ */
+export class ApplicationException extends StockSphereException {
+  constructor(
+    message: string,
+    public readonly statusCode: number,
+    public readonly code: string
+  ) {
+    super(message);
+    this.name = 'ApplicationException';
+  }
+}
+
+export class AuthenticationException extends ApplicationException {
+  constructor(message = 'Invalid credentials.') {
+    super(message, 401, 'AUTHENTICATION_FAILED');
+    this.name = 'AuthenticationException';
+  }
+}
+
+/** A refresh token was presented again after it had already been rotated. */
+export class RefreshTokenReuseException extends AuthenticationException {
+  constructor(public readonly userId: string) {
+    super('Security Alert: Refresh token has already been rotated. Revoking all sessions.');
+    this.name = 'RefreshTokenReuseException';
+  }
+}
+
+export class ForbiddenException extends ApplicationException {
+  constructor(message = 'Forbidden.') {
+    super(message, 403, 'FORBIDDEN');
+    this.name = 'ForbiddenException';
+  }
+}
+
+export class NotFoundException extends ApplicationException {
+  constructor(message = 'Resource not found.') {
+    super(message, 404, 'NOT_FOUND');
+    this.name = 'NotFoundException';
+  }
+}
+
+export class ConflictException extends ApplicationException {
+  constructor(message = 'Resource already exists.') {
+    super(message, 409, 'CONFLICT');
+    this.name = 'ConflictException';
+  }
+}
+
+export class InvalidRequestException extends ApplicationException {
+  constructor(message = 'Invalid request.') {
+    super(message, 400, 'INVALID_REQUEST');
+    this.name = 'InvalidRequestException';
+  }
+}

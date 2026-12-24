@@ -10,5 +10,5 @@ export async function iamModule(fastify: FastifyInstance) {
     return { module: 'iam', status: 'active' };
   });
 
-  await fastify.register(iamRoutes, { prefix: '/api/v1' });
+  await fastify.register(iamRoutes);
 }

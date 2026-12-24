@@ -10,5 +10,5 @@ export async function filesModule(fastify: FastifyInstance) {
     return { module: 'files', status: 'active' };
   });
 
-  await fastify.register(fileRoutes, { prefix: '/api/v1' });
+  await fastify.register(fileRoutes);
 }

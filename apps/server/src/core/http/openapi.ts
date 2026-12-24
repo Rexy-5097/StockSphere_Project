@@ -114,7 +114,7 @@ const openApiSchema = {
         },
       },
     },
-    '/iam/login': {
+    '/auth/login': {
       post: {
         summary: 'Authenticate user & generate JWT tokens',
         security: [], // Public endpoint

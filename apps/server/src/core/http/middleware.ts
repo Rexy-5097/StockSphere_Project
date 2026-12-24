@@ -120,7 +120,7 @@ const securityHeadersPluginRaw: FastifyPluginAsync = async (fastify: FastifyInst
 
 const rateLimitPluginRaw: FastifyPluginAsync = async (fastify: FastifyInstance) => {
   const windowMs = 60 * 1000; // 1 minute
-  const maxRequests = 100; // Limit each IP to 100 requests per windowMs
+  const maxRequests = envConfig.RATE_LIMIT_MAX; // Requests per IP per windowMs
   const rateLimitCache = new Map<string, number[]>();
 
   fastify.addHook('onRequest', async (request, reply) => {

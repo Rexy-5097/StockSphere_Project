@@ -1,4 +1,4 @@
-import { createHmac } from 'crypto';
+import { createHmac, randomBytes } from 'crypto';
 
 function base32Decode(base32: string): Buffer {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -53,11 +53,8 @@ export function generateSecretBase32(): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let result = '';
   // Generate a random 16-character (80-bit) base32 secret key
-  const randomBytes = createHmac('sha1', Math.random().toString())
-    .update(Date.now().toString())
-    .digest();
-  for (let i = 0; i < 16; i++) {
-    result += alphabet[randomBytes[i % randomBytes.length] % alphabet.length];
+  for (const byte of randomBytes(16)) {
+    result += alphabet[byte % alphabet.length];
   }
   return result;
 }

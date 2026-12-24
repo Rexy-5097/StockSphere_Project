@@ -1,3 +1,4 @@
+import { InvalidRequestException } from '../../../../core/exceptions/index.js';
 import { Role } from './role.entity.js';
 
 export interface UserProps {
@@ -149,12 +150,11 @@ export class User {
   }
 
   public isLocked(): boolean {
-    if (this.props.status === 'LOCKED') {
-      if (this.props.lockoutUntil && new Date() < this.props.lockoutUntil) {
-        return true;
-      }
+    if (this.props.lockoutUntil) {
+      return new Date() < this.props.lockoutUntil;
     }
-    return false;
+    // LOCKED without an end time was set by an administrator and does not expire.
+    return this.props.status === 'LOCKED';
   }
 
   public recordFailedLogin(maxAttempts: number, lockoutDurationMinutes: number): void {
@@ -163,7 +163,11 @@ export class User {
     }
     this.props.failedLoginAttempts++;
     if (this.props.failedLoginAttempts >= maxAttempts) {
-      this.props.status = 'LOCKED';
+      // Only an active account becomes LOCKED. Otherwise the reset below would turn a
+      // suspended or unverified account into an active one.
+      if (this.props.status === 'ACTIVE') {
+        this.props.status = 'LOCKED';
+      }
       const lockoutDate = new Date();
       lockoutDate.setMinutes(lockoutDate.getMinutes() + lockoutDurationMinutes);
       this.props.lockoutUntil = lockoutDate;
@@ -208,7 +212,7 @@ export class User {
       throw new Error('Invalid password reset token.');
     }
     if (this.props.passwordResetExpiresAt && new Date() > this.props.passwordResetExpiresAt) {
-      throw new Error('Password reset token has expired.');
+      throw new InvalidRequestException('Password reset token has expired.');
     }
     this.props.passwordHash = newPasswordHash;
     this.props.passwordResetToken = undefined;
@@ -245,6 +249,10 @@ export class User {
   public updateStatus(status: UserProps['status']): void {
     this.props.status = status;
     this.props.isActive = status === 'ACTIVE';
+    if (status === 'ACTIVE') {
+      this.props.failedLoginAttempts = 0;
+      this.props.lockoutUntil = undefined;
+    }
     this.props.updatedAt = new Date();
   }
 

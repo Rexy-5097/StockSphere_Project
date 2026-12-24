@@ -11,5 +11,5 @@ export async function fulfillmentModule(fastify: FastifyInstance) {
   });
 
   // Register picking, packing, and reservation routes
-  await fastify.register(pickingRoutes, { prefix: '/api/v1' });
+  await fastify.register(pickingRoutes);
 }

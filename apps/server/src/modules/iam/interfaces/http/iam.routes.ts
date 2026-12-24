@@ -13,6 +13,11 @@ import { UserUseCases } from '../../application/usecases/user.usecases.js';
 import { RbacUseCases } from '../../application/usecases/rbac.usecases.js';
 import { envConfig } from '../../../../core/config/env.config.js';
 import { authenticate, requirePermission } from '../../../../core/http/auth.middleware.js';
+import { ForbiddenException, NotFoundException } from '../../../../core/exceptions/index.js';
+
+const ADMIN_ROLE = 'WMS_ADMIN';
+// Role given to everyone who signs up. Higher roles are granted by an administrator.
+const SELF_SERVICE_ROLE = 'PICKER_PACKER';
 
 // Configuration
 const IAM_MAX_FAILED_LOGINS = Number(process.env.IAM_MAX_FAILED_LOGINS) || 5;
@@ -38,6 +43,7 @@ const authenticationService = new AuthenticationService(
   passwordService,
   sessionService,
   txManager,
+  uuidGenerator,
   IAM_MAX_FAILED_LOGINS,
   IAM_LOCKOUT_DURATION
 );
@@ -66,6 +72,21 @@ export interface AuthenticatedRequest extends FastifyRequest {
   correlationId?: string;
 }
 
+/** Users who can manage accounts must not be able to promote anyone (or themselves) to admin. */
+function assertCanGrantRole(actor: { role: string }, role?: string) {
+  if (role === ADMIN_ROLE && actor.role !== ADMIN_ROLE) {
+    throw new ForbiddenException('Only an administrator can grant the administrator role.');
+  }
+}
+
+/**
+ * Email verification and password reset tokens belong in the user's inbox. They are only
+ * returned by the API when EXPOSE_AUTH_TOKENS is set for local development and tests.
+ */
+function devOnlyToken(token?: string) {
+  return envConfig.EXPOSE_AUTH_TOKENS ? token : undefined;
+}
+
 /**
  * IAM Routes Definition
  */
@@ -89,18 +110,17 @@ export async function iamRoutes(fastify: FastifyInstance) {
       organizationId: z.string().uuid().optional(),
       email: z.string().email(),
       password: z.string().min(8),
-      role: z.string(),
     });
 
     const parsed = schema.parse(request.body);
-    const user = await userUseCases.createUser(parsed);
+    const user = await userUseCases.createUser({ ...parsed, role: SELF_SERVICE_ROLE });
     return {
       data: {
         id: user.getId(),
         email: user.getEmail(),
         role: user.getRole(),
         status: user.getStatus(),
-        verificationToken: user.getVerificationToken(),
+        verificationToken: devOnlyToken(user.getVerificationToken()),
       },
     };
   });
@@ -203,7 +223,7 @@ export async function iamRoutes(fastify: FastifyInstance) {
       requestId: req.requestId,
       correlationId: req.correlationId,
     });
-    return { data: { token: result.token } };
+    return { data: { success: true, token: devOnlyToken(result.token) } };
   });
 
   // Password Change
@@ -238,7 +258,7 @@ export async function iamRoutes(fastify: FastifyInstance) {
       requestId: req.requestId,
       correlationId: req.correlationId,
     });
-    return { data: { token: result.resetToken } };
+    return { data: { success: true, token: devOnlyToken(result.resetToken) } };
   });
 
   // Password Reset Complete
@@ -328,6 +348,11 @@ export async function iamRoutes(fastify: FastifyInstance) {
   fastify.delete('/sessions/:id', { preHandler: authenticate }, async (request) => {
     const paramsSchema = z.object({ id: z.string().uuid() });
     const parsed = paramsSchema.parse(request.params);
+    const req = request as unknown as AuthenticatedRequest;
+    const session = await sessionService.getSession(parsed.id);
+    if (!session || session.getUserId() !== req.user!.userId) {
+      throw new NotFoundException('Session not found.');
+    }
     await sessionService.revokeSession(parsed.id);
     return { data: { success: true } };
   });
@@ -411,6 +436,7 @@ export async function iamRoutes(fastify: FastifyInstance) {
     const parsed = schema.parse(request.body);
     const req = request as unknown as AuthenticatedRequest;
     const userClaims = req.user!;
+    assertCanGrantRole(userClaims, parsed.role);
 
     const user = await userUseCases.createUser({
       ...parsed,
@@ -454,6 +480,8 @@ export async function iamRoutes(fastify: FastifyInstance) {
       teamId: z.string().uuid().optional(),
     });
     const parsedBody = schema.parse(request.body);
+    const req = request as unknown as AuthenticatedRequest;
+    assertCanGrantRole(req.user!, parsedBody.role);
 
     const user = await userUseCases.updateUser(parsedParams.id, parsedBody);
     return { data: { id: user.getId(), status: user.getStatus(), role: user.getRole() } };

@@ -11,5 +11,5 @@ export async function salesModule(fastify: FastifyInstance) {
   });
 
   // Register sales and customer order routing
-  await fastify.register(salesRoutes, { prefix: '/api/v1' });
+  await fastify.register(salesRoutes);
 }

@@ -1,8 +1,10 @@
 import { FastifyError, FastifyRequest, FastifyReply } from 'fastify';
+import { ZodError } from 'zod';
 import { requestContextStorage } from './middleware.js';
 import { ApiResponse } from './response.js';
 import { envConfig } from '../config/env.config.js';
 import {
+  ApplicationException,
   InfrastructureException,
   DatabaseConnectionException,
   DatabaseQueryException,
@@ -64,6 +66,22 @@ export function globalErrorHandler(
     return reply
       .status(400)
       .send(ApiResponse.error('VALIDATION_ERROR', 'Input validation failed.', meta, details));
+  }
+
+  // 1b. Zod Validation Errors (schemas parsed inside route handlers)
+  if (error instanceof ZodError) {
+    const details = error.issues.map((issue) => ({
+      path: issue.path.join('.'),
+      message: issue.message,
+    }));
+    return reply
+      .status(400)
+      .send(ApiResponse.error('VALIDATION_ERROR', 'Input validation failed.', meta, details));
+  }
+
+  // 1c. Request-level failures (bad credentials, not found, conflicts, ...)
+  if (error instanceof ApplicationException) {
+    return reply.status(error.statusCode).send(ApiResponse.error(error.code, error.message, meta));
   }
 
   // 2. Custom Domain Exceptions (Business/Domain rule violations)

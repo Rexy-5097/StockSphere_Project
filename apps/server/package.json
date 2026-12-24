@@ -9,6 +9,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
+    "db:migrate": "drizzle-kit migrate",
+    "create-admin": "tsx src/scripts/create-admin.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

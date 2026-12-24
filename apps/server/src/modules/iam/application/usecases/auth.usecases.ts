@@ -1,3 +1,4 @@
+import { randomInt } from 'crypto';
 import { IIamRepository } from '../../domain/repositories/iam.repository.interface.js';
 import { PasswordService } from '../services/password.service.js';
 import { SessionService } from '../services/session.service.js';
@@ -5,6 +6,11 @@ import { AuthenticationService, LoginResult } from '../services/authentication.s
 import { generateSecretBase32 } from '../../domain/value-objects/totp.vo.js';
 import { ITransactionManager } from '../../../../core/application/transaction.interface.js';
 import { IUUIDGenerator } from '../../../../core/application/uuid.interface.js';
+import {
+  InvalidRequestException,
+  NotFoundException,
+  RefreshTokenReuseException,
+} from '../../../../core/exceptions/index.js';
 
 export class AuthUseCases {
   constructor(
@@ -61,7 +67,7 @@ export class AuthUseCases {
     },
     context?: { requestId?: string; correlationId?: string }
   ): Promise<{ accessToken: string; refreshToken: string }> {
-    return this.txManager.execute(async () => {
+    const rotation = this.txManager.execute(async () => {
       const {
         accessToken,
         refreshToken: newRefreshToken,
@@ -88,6 +94,16 @@ export class AuthUseCases {
 
       return { accessToken, refreshToken: newRefreshToken };
     });
+
+    try {
+      return await rotation;
+    } catch (error) {
+      // Runs outside the failed transaction, otherwise the revocations would be rolled back.
+      if (error instanceof RefreshTokenReuseException) {
+        await this.sessionService.revokeAllSessions(error.userId);
+      }
+      throw error;
+    }
   }
 
   public async changePassword(
@@ -98,13 +114,13 @@ export class AuthUseCases {
     await this.txManager.execute(async () => {
       const user = await this.repo.findUserByIdWithLock(userId);
       if (!user) {
-        throw new Error('User not found.');
+        throw new NotFoundException('User not found.');
       }
 
       // Verify old password
       const match = this.passwordService.verifyPassword(params.oldPassword, user.getPasswordHash());
       if (!match) {
-        throw new Error('Invalid old password.');
+        throw new InvalidRequestException('Invalid old password.');
       }
 
       // Hash and update new password
@@ -130,11 +146,12 @@ export class AuthUseCases {
   public async requestPasswordReset(
     email: string,
     context?: { ipAddress?: string; userAgent?: string; requestId?: string; correlationId?: string }
-  ): Promise<{ resetToken: string }> {
+  ): Promise<{ resetToken?: string }> {
     return this.txManager.execute(async () => {
       const user = await this.repo.findUserByEmailWithLock(email);
       if (!user) {
-        throw new Error('User not found.');
+        // Same outcome as a known address, so callers cannot probe which emails exist.
+        return {};
       }
 
       const resetToken = this.uuidGenerator.generate();
@@ -170,18 +187,20 @@ export class AuthUseCases {
       const allUsers = await this.repo.listUsers();
       const userMatch = allUsers.find((u) => u.getPasswordResetToken() === params.token);
       if (!userMatch) {
-        throw new Error('Invalid or expired password reset token.');
+        throw new InvalidRequestException('Invalid or expired password reset token.');
       }
 
       // Lock user row
       const user = await this.repo.findUserByIdWithLock(userMatch.getId());
       if (!user) {
-        throw new Error('User not found.');
+        throw new NotFoundException('User not found.');
       }
 
       const hashed = this.passwordService.hashPassword(params.newPassword);
       user.verifyAndResetPassword(params.token, hashed);
       await this.repo.saveUser(user);
+      // Whoever held the old password must not stay signed in.
+      await this.sessionService.revokeAllSessions(user.getId());
 
       await this.repo.saveAuditHistory({
         id: this.uuidGenerator.generate(),
@@ -206,12 +225,12 @@ export class AuthUseCases {
       const allUsers = await this.repo.listUsers();
       const userMatch = allUsers.find((u) => u.getVerificationToken() === token);
       if (!userMatch) {
-        throw new Error('Invalid email verification token.');
+        throw new InvalidRequestException('Invalid email verification token.');
       }
 
       const user = await this.repo.findUserByIdWithLock(userMatch.getId());
       if (!user) {
-        throw new Error('User not found.');
+        throw new NotFoundException('User not found.');
       }
 
       user.verifyEmail(token);
@@ -239,7 +258,7 @@ export class AuthUseCases {
     return this.txManager.execute(async () => {
       const user = await this.repo.findUserByIdWithLock(userId);
       if (!user) {
-        throw new Error('User not found.');
+        throw new NotFoundException('User not found.');
       }
 
       const verificationToken = this.uuidGenerator.generate();
@@ -270,17 +289,15 @@ export class AuthUseCases {
     return this.txManager.execute(async () => {
       const user = await this.repo.findUserByIdWithLock(userId);
       if (!user) {
-        throw new Error('User not found.');
+        throw new NotFoundException('User not found.');
       }
 
       const secret = generateSecretBase32();
       // Generate 8 backup codes of 8 digits, hashed
       const rawBackupCodes = Array.from({ length: 8 }, () =>
-        Math.floor(10000000 + Math.random() * 90000000).toString()
+        randomInt(10000000, 100000000).toString()
       );
-      const hashedBackupCodes = rawBackupCodes.map((code) =>
-        this.passwordService.hashPassword(code)
-      );
+      const hashedBackupCodes = rawBackupCodes.map((code) => this.passwordService.hashSecret(code));
 
       user.enableMfa(secret, hashedBackupCodes);
       await this.repo.saveUser(user);
@@ -309,7 +326,7 @@ export class AuthUseCases {
     await this.txManager.execute(async () => {
       const user = await this.repo.findUserByIdWithLock(userId);
       if (!user) {
-        throw new Error('User not found.');
+        throw new NotFoundException('User not found.');
       }
 
       user.disableMfa();
@@ -343,7 +360,7 @@ export class AuthUseCases {
     await this.txManager.execute(async () => {
       const user = await this.repo.findUserByIdWithLock(userId);
       if (!user) {
-        throw new Error('User not found.');
+        throw new NotFoundException('User not found.');
       }
 
       user.resetFailedLogins();

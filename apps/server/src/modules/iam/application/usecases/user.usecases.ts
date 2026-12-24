@@ -4,6 +4,7 @@ import { Organization } from '../../domain/entities/organization.entity.js';
 import { PasswordService } from '../services/password.service.js';
 import { ITransactionManager } from '../../../../core/application/transaction.interface.js';
 import { IUUIDGenerator } from '../../../../core/application/uuid.interface.js';
+import { ConflictException, NotFoundException } from '../../../../core/exceptions/index.js';
 
 export class UserUseCases {
   constructor(
@@ -22,7 +23,7 @@ export class UserUseCases {
     return this.txManager.execute(async () => {
       const existing = await this.repo.findOrganizationByCode(params.code);
       if (existing) {
-        throw new Error(`Organization code: ${params.code} already exists.`);
+        throw new ConflictException(`Organization code: ${params.code} already exists.`);
       }
 
       const org = Organization.create({
@@ -41,7 +42,7 @@ export class UserUseCases {
   public async getOrganization(id: string): Promise<Organization> {
     const org = await this.repo.findOrganizationById(id);
     if (!org) {
-      throw new Error(`Organization with ID: ${id} not found.`);
+      throw new NotFoundException(`Organization with ID: ${id} not found.`);
     }
     return org;
   }
@@ -58,7 +59,7 @@ export class UserUseCases {
     return this.txManager.execute(async () => {
       const existing = await this.repo.findUserByEmail(params.email);
       if (existing) {
-        throw new Error(`User with email: ${params.email} already exists.`);
+        throw new ConflictException(`User with email: ${params.email} already exists.`);
       }
 
       const hashedPassword = this.passwordService.hashPassword(params.password);
@@ -88,7 +89,7 @@ export class UserUseCases {
   public async getUser(id: string): Promise<User> {
     const user = await this.repo.findUserById(id);
     if (!user) {
-      throw new Error(`User with ID: ${id} not found.`);
+      throw new NotFoundException(`User with ID: ${id} not found.`);
     }
     return user;
   }
@@ -109,7 +110,7 @@ export class UserUseCases {
     return this.txManager.execute(async () => {
       const user = await this.repo.findUserByIdWithLock(id);
       if (!user) {
-        throw new Error(`User with ID: ${id} not found.`);
+        throw new NotFoundException(`User with ID: ${id} not found.`);
       }
 
       if (params.role) {

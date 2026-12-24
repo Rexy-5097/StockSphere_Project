@@ -2,6 +2,11 @@ import { IIamRepository } from '../../domain/repositories/iam.repository.interfa
 import { UserSession } from '../../domain/entities/user-session.entity.js';
 import { TokenService } from './token.service.js';
 import { IUUIDGenerator } from '../../../../core/application/uuid.interface.js';
+import {
+  AuthenticationException,
+  ForbiddenException,
+  RefreshTokenReuseException,
+} from '../../../../core/exceptions/index.js';
 
 export class SessionService {
   constructor(
@@ -21,7 +26,7 @@ export class SessionService {
   ): Promise<{ accessToken: string; refreshToken: string; session: UserSession }> {
     const user = await this.repo.findUserById(userId);
     if (!user || user.getStatus() !== 'ACTIVE') {
-      throw new Error('User account is inactive or not found.');
+      throw new ForbiddenException('Account is not active. Verify your email first.');
     }
 
     const sessionId = this.uuidGenerator.generate();
@@ -70,9 +75,14 @@ export class SessionService {
     deviceName?: string
   ): Promise<{ accessToken: string; refreshToken: string; session: UserSession }> {
     // 1. Verify token signature and claims
-    const claims = this.tokenService.verifyToken(refreshToken);
+    let claims: Record<string, unknown>;
+    try {
+      claims = this.tokenService.verifyToken(refreshToken);
+    } catch (error) {
+      throw new AuthenticationException((error as Error).message);
+    }
     if (claims.type !== 'refresh') {
-      throw new Error('Invalid token type.');
+      throw new AuthenticationException('Invalid token type.');
     }
 
     const sessionId = claims.sessionId as string;
@@ -81,18 +91,12 @@ export class SessionService {
     // 2. Fetch session from database
     const session = await this.repo.findSessionById(sessionId);
     if (!session || !session.isValid()) {
-      // Replay attack scenario: If someone re-uses an already rotated/revoked token, revoke all sessions for safety!
+      // Replay attack scenario: an already rotated/revoked token was used again. The caller
+      // revokes every session once this transaction has rolled back.
       if (session && session.isRevoked()) {
-        const allSessions = await this.repo.listSessionsByUserId(userId);
-        for (const s of allSessions) {
-          s.revoke();
-          await this.repo.saveSession(s);
-        }
-        throw new Error(
-          'Security Alert: Refresh token has already been rotated. Revoking all sessions.'
-        );
+        throw new RefreshTokenReuseException(userId);
       }
-      throw new Error('Session is expired or revoked.');
+      throw new AuthenticationException('Session is expired or revoked.');
     }
 
     // 3. Revoke current session (single-use token rotation)
@@ -112,6 +116,14 @@ export class SessionService {
   public async revokeSession(sessionId: string): Promise<void> {
     const session = await this.repo.findSessionById(sessionId);
     if (session) {
+      session.revoke();
+      await this.repo.saveSession(session);
+    }
+  }
+
+  public async revokeAllSessions(userId: string): Promise<void> {
+    const sessions = await this.repo.listSessionsByUserId(userId);
+    for (const session of sessions.filter((s) => !s.isRevoked())) {
       session.revoke();
       await this.repo.saveSession(session);
     }

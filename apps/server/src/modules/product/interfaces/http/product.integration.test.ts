@@ -1,16 +1,18 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import request from 'supertest';
 import { buildApp } from '../../../../app.js';
 import { randomUUID } from 'crypto';
+import { createAuthenticatedAgent } from '../../../../core/http/test-auth.js';
 import { isIntegrationDbAvailable } from '../../../../core/database/test-prerequisites.js';
 
 const hasDb = await isIntegrationDbAvailable();
 
 describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', () => {
   const app = buildApp();
+  let api: Awaited<ReturnType<typeof createAuthenticatedAgent>>['agent'];
 
   beforeAll(async () => {
     await app.ready();
+    ({ agent: api } = await createAuthenticatedAgent(app));
   });
 
   describe('Category Flow', () => {
@@ -19,7 +21,7 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
 
     it('should create categories successfully', async () => {
       // 1. Create parent category
-      const resParent = await request(app.server)
+      const resParent = await api
         .post('/api/v1/categories')
         .send({
           name: `Parent-Cat-${parentId}`,
@@ -33,7 +35,7 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
       const savedParentId = resParent.body.data.id;
 
       // 2. Create sub category under parent
-      const resSub = await request(app.server)
+      const resSub = await api
         .post('/api/v1/categories')
         .send({
           name: `Sub-Cat-${categoryId}`,
@@ -47,7 +49,7 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
     });
 
     it('should list all categories', async () => {
-      const res = await request(app.server).get('/api/v1/categories').expect(200);
+      const res = await api.get('/api/v1/categories').expect(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.length).toBeGreaterThan(0);
     });
@@ -59,17 +61,15 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
 
     beforeAll(async () => {
       // Create classification for products test
-      const resCat = await request(app.server)
-        .post('/api/v1/categories')
-        .send({
-          name: `Active-Cat-${randomUUID()}`,
-          description: 'Category for product references',
-        });
+      const resCat = await api.post('/api/v1/categories').send({
+        name: `Active-Cat-${randomUUID()}`,
+        description: 'Category for product references',
+      });
       activeCategoryId = resCat.body.data.id;
     });
 
     it('should create product successfully', async () => {
-      const res = await request(app.server)
+      const res = await api
         .post('/api/v1/products')
         .send({
           categoryId: activeCategoryId,
@@ -88,7 +88,7 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
     });
 
     it('should reject creating products with duplicate SKUs', async () => {
-      const res = await request(app.server)
+      const res = await api
         .post('/api/v1/products')
         .send({
           categoryId: activeCategoryId,
@@ -106,7 +106,7 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
 
     it('should fetch product details by SKU or ID', async () => {
       // 1. Fetch by SKU
-      const resBySku = await request(app.server).get(`/api/v1/products/${productSku}`).expect(200);
+      const resBySku = await api.get(`/api/v1/products/${productSku}`).expect(200);
 
       expect(resBySku.body.success).toBe(true);
       expect(resBySku.body.data).toHaveProperty('sku', productSku);
@@ -114,17 +114,17 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
       const productId = resBySku.body.data.id;
 
       // 2. Fetch by ID
-      const resById = await request(app.server).get(`/api/v1/products/${productId}`).expect(200);
+      const resById = await api.get(`/api/v1/products/${productId}`).expect(200);
 
       expect(resById.body.success).toBe(true);
       expect(resById.body.data).toHaveProperty('id', productId);
     });
 
     it('should update product dimensions and fields', async () => {
-      const resLookup = await request(app.server).get(`/api/v1/products/${productSku}`);
+      const resLookup = await api.get(`/api/v1/products/${productSku}`);
       const productId = resLookup.body.data.id;
 
-      const resUpdate = await request(app.server)
+      const resUpdate = await api
         .patch(`/api/v1/products/${productId}`)
         .send({
           name: 'Updated Integration Product Unit',
@@ -139,7 +139,7 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
     });
 
     it('should list products with offset pagination', async () => {
-      const res = await request(app.server).get('/api/v1/products?limit=5&page=1').expect(200);
+      const res = await api.get('/api/v1/products?limit=5&page=1').expect(200);
 
       expect(res.body.success).toBe(true);
       expect(res.body.data).toHaveProperty('products');
@@ -147,31 +147,27 @@ describe.runIf(hasDb)('Catalog Engine (Product & Category) Integration Tests', (
     });
 
     it('should list products with cursor pagination', async () => {
-      const res = await request(app.server)
-        .get('/api/v1/products?limit=5&paginationType=cursor')
-        .expect(200);
+      const res = await api.get('/api/v1/products?limit=5&paginationType=cursor').expect(200);
 
       expect(res.body.success).toBe(true);
       expect(res.body.data).toHaveProperty('products');
     });
 
     it('should prevent category deletion if referenced by active products', async () => {
-      const res = await request(app.server)
-        .delete(`/api/v1/categories/${activeCategoryId}`)
-        .expect(409);
+      const res = await api.delete(`/api/v1/categories/${activeCategoryId}`).expect(409);
 
       expect(res.body.success).toBe(false);
       expect(res.body.error.message).toContain('active products');
     });
 
     it('should delete product and cascade clean references', async () => {
-      const resLookup = await request(app.server).get(`/api/v1/products/${productSku}`);
+      const resLookup = await api.get(`/api/v1/products/${productSku}`);
       const productId = resLookup.body.data.id;
 
-      await request(app.server).delete(`/api/v1/products/${productId}`).expect(204);
+      await api.delete(`/api/v1/products/${productId}`).expect(204);
 
       // Verify clean delete
-      await request(app.server).get(`/api/v1/products/${productId}`).expect(404);
+      await api.get(`/api/v1/products/${productId}`).expect(404);
     });
   });
 });
